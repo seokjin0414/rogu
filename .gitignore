@@ -1,0 +1,9 @@
+# 빌드 결과물
+/rogu
+*.dSYM/
+*.exe
+*.obj
+
+# 실행 중 생기는 기록 파일
+/rogu_records.txt
+/check_dungeon
