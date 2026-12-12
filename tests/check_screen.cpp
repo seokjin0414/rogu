@@ -129,8 +129,79 @@ void showEndingWithEnter(Game& g)
     answerEnter = false;
 }
 
+// 색 검사: 터미널이 쓰는 색 상태를 출력 전체에 걸쳐 따라가며
+// ① 글자를 찍거나 지울(\x1b[2J·\x1b[K) 때 바탕이 늘 검정(40)인지 — 터미널 기본 바탕(흰색일 수 있음)이 드러나면 흰 벽이 안 보인다
+// ② 빨간 바탕·굵은 글씨로 이어 찍힌 글자가 추적자(W)·보스(B)·추적자 경고 문구뿐인지 — 아니면 다음 칸으로 번진 것
+struct ColorState {
+    int bg = 49;            // 49 = 터미널 기본 바탕
+    bool bold = false;
+    string run;             // 빨간 바탕·굵은 글씨로 이어서 찍힌 글자
+};
+ColorState color;
+set<string> colorErrors;
+map<string, int> specialSeen;    // 검사가 추적자·보스·경고 문구를 실제로 거쳤는지
+
+void endSpecialRun()
+{
+    const string& r = color.run;
+    if (r == "W" || r == "B" || r == "추적자 출현! 도망쳐!")
+        specialSeen[r]++;
+    else if (!r.empty())
+        colorErrors.insert("[색 번짐] 빨간 바탕·굵은 글씨로 찍힌 글자: \"" + r + "\"");
+    color.run.clear();
+}
+
+void checkColors(const string& out)
+{
+    for (size_t i = 0; i < out.size(); i++) {
+        unsigned char c = (unsigned char)out[i];
+        if (c == 0x1b && i + 1 < out.size() && out[i + 1] == '[') {
+            size_t end = i + 2;
+            while (end < out.size() && !((unsigned char)out[end] >= 0x40 && (unsigned char)out[end] <= 0x7e))
+                end++;
+            if (end >= out.size())
+                break;
+            string params = out.substr(i + 2, end - i - 2);
+            char cmd = out[end];
+            if (cmd == 'm') {
+                bool wasSpecial = color.bg == 41 || color.bold;
+                stringstream ss(params);
+                string p;
+                while (getline(ss, p, ';')) {
+                    int n = p.empty() ? 0 : atoi(p.c_str());
+                    if (n == 0) { color.bg = 49; color.bold = false; }
+                    else if (n == 1) color.bold = true;
+                    else if (n == 22) color.bold = false;
+                    else if ((n >= 40 && n <= 49) || (n >= 100 && n <= 107)) color.bg = n;
+                }
+                if (params.empty()) { color.bg = 49; color.bold = false; }
+                if (wasSpecial)             // 색이 바뀌면 한 덩어리가 끝남 (같은 색을 다시 정해도 새 칸)
+                    endSpecialRun();
+            } else if ((cmd == 'J' || cmd == 'K') && color.bg != 40) {
+                colorErrors.insert(string("[바탕색] 검은 바탕이 아닐 때 지움: \\x1b[") + params + cmd);
+            } else if (cmd == 'H') {
+                endSpecialRun();
+            }
+            i = end;
+            continue;
+        }
+        if (c == '\n') {
+            endSpecialRun();
+            continue;
+        }
+        if (c < 0x20)
+            continue;
+        if ((c & 0xc0) != 0x80 && color.bg != 40 && color.bg != 41)
+            colorErrors.insert("[바탕색] 검은 바탕이 아닌 글자 (바탕 " + to_string(color.bg) + "): " +
+                               stripAnsi(out.substr(i, 60)));
+        if (color.bg == 41 || color.bold)
+            color.run += (char)c;
+    }
+}
+
 void flushCaptured()
 {
+    checkColors(captured.str());
     analyze(captured.str());
     captured.str("");
     captured.clear();
@@ -283,6 +354,16 @@ int main()
             cout << "[폭 초과] " << s << "\n";
         failures++;
     }
+    for (const string& s : colorErrors) {
+        cout << s << "\n";
+        failures++;
+    }
+    for (const char* special : {"W", "B", "추적자 출현! 도망쳐!"}) {
+        if (specialSeen[special] == 0) {
+            cout << "[색 검사가 안 거친 글자] " << special << "\n";
+            failures++;
+        }
+    }
     for (const string& s : stats.tallScreens) {
         cout << "[줄 수 초과] 첫 줄: " << s << "\n";
         failures++;
@@ -298,6 +379,8 @@ int main()
     }
     cout << "줄 " << stats.lines << "개, 가장 넓은 줄 " << stats.maxCols << "칸, 화면당 줄바꿈 최대 "
          << stats.maxNewlines << "\n";
+    cout << "색 검사: 추적자 " << specialSeen["W"] << "번·보스 " << specialSeen["B"] << "번·경고 문구 "
+         << specialSeen["추적자 출현! 도망쳐!"] << "번 그림, 문제 " << colorErrors.size() << "종류\n";
     cout << "화면 크기 검사(" << MAX_COLS << "칸·줄바꿈 " << MAX_NEWLINES << "), 실패 " << failures << "\n";
     return failures == 0 ? 0 : 1;
 }

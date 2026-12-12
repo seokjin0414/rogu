@@ -47,18 +47,20 @@ const int KEY_DOWN = 1001;
 const int KEY_LEFT = 1002;
 const int KEY_RIGHT = 1003;
 
-// ANSI 색 코드
-const char* const COLOR_RESET = "\x1b[0m";
-const char* const COLOR_GRAY = "\x1b[90m";      // 기억만 남은 칸
-const char* const COLOR_LIGHT = "\x1b[37m";     // 보이는 바닥
-const char* const COLOR_WHITE = "\x1b[97m";     // 보이는 벽
-const char* const COLOR_RED = "\x1b[91m";       // 몬스터, 낮은 HP
-const char* const COLOR_GREEN = "\x1b[92m";     // 계단, 높은 HP
-const char* const COLOR_YELLOW = "\x1b[93m";    // 아이템, 중간 HP
-const char* const COLOR_MAGENTA = "\x1b[95m";   // 정수
-const char* const COLOR_CYAN = "\x1b[96m";      // 플레이어
-const char* const COLOR_ALERT = "\x1b[97;41m";  // 추적자 (빨간 바탕 흰 글자)
-const char* const COLOR_BOSS = "\x1b[1;95m";    // 보스 (굵은 보라)
+// ANSI 색 코드. 모두 0(초기화)으로 시작해 글자색과 바탕색을 함께 정한다: 바탕을 검정(40)으로 직접 칠해야
+// 흰 바탕 터미널에서도 흰 벽이 보이고, 앞 칸의 빨간 바탕·굵은 글씨가 다음 칸으로 번지지 않는다
+const char* const COLOR_BASE = "\x1b[0;37;40m";    // 기본: 검은 바탕에 밝은 회색 글자 (Windows 콘솔 기본색)
+const char* const COLOR_GRAY = "\x1b[0;90;40m";    // 기억만 남은 칸
+const char* const COLOR_LIGHT = "\x1b[0;37;40m";   // 보이는 바닥
+const char* const COLOR_WHITE = "\x1b[0;97;40m";   // 보이는 벽
+const char* const COLOR_RED = "\x1b[0;91;40m";     // 몬스터, 낮은 HP
+const char* const COLOR_GREEN = "\x1b[0;92;40m";   // 계단, 높은 HP
+const char* const COLOR_YELLOW = "\x1b[0;93;40m";  // 아이템, 중간 HP
+const char* const COLOR_MAGENTA = "\x1b[0;95;40m"; // 정수
+const char* const COLOR_CYAN = "\x1b[0;96;40m";    // 플레이어
+const char* const COLOR_ALERT = "\x1b[0;97;41m";   // 추적자 (빨간 바탕 흰 글자)
+const char* const COLOR_BOSS = "\x1b[0;1;95;40m";  // 보스 (굵은 보라)
+const char* const COLOR_TERMINAL = "\x1b[0m";      // 터미널 원래 색 (게임을 끝낼 때)
 
 #ifdef _WIN32
 // 프로그램 시작 전 콘솔 설정 (끝날 때 되돌림). 코드 페이지는 콘솔 창의 설정이라 되돌리지 않으면
@@ -128,13 +130,13 @@ void initConsole()
         signal(SIGTERM, onInterrupt);       // kill 로 끝낼 때도 되돌림
     }
 #endif
-    cout << "\x1b[2J\x1b[?25l" << flush;   // 화면 전체 지우기, 커서 숨기기
+    cout << COLOR_BASE << "\x1b[2J\x1b[?25l" << flush;   // 화면 전체를 검은 바탕으로 지우기, 커서 숨기기
 }
 
 // 콘솔 설정을 프로그램 시작 전 상태로 되돌린다
 void restoreConsole()
 {
-    cout << COLOR_RESET << "\x1b[?25h" << flush;   // 색 초기화, 커서 보이기
+    cout << COLOR_TERMINAL << "\x1b[?25h" << flush;   // 터미널 원래 색으로, 커서 보이기
 #ifdef _WIN32
     restoreWindowsConsole();
 #else
@@ -257,12 +259,12 @@ void consoleSize(int& cols, int& rows)
 // 메뉴 화면: 화면을 지우고 줄들을 출력한 뒤 키 하나를 받아 돌려준다
 int showScreen(const vector<string>& lines, int (*input)())
 {
-    string screen = "\x1b[2J\x1b[H";
+    string screen = string(COLOR_BASE) + "\x1b[2J\x1b[H";
     for (const string& line : lines)
         screen += line + "\n";
     cout << screen << flush;
     int key = input();
-    cout << "\x1b[2J" << flush;         // 다음 화면을 그리기 전에 메뉴 글자 지우기
+    cout << COLOR_BASE << "\x1b[2J" << flush;   // 다음 화면을 그리기 전에 메뉴 글자 지우기
     return key;
 }
 
@@ -1731,7 +1733,7 @@ private:
         if (p == player.pos)
             return string(player.getColor()) + player.getSymbol();
         if (!dungeon.isSeen(p))
-            return " ";
+            return string(COLOR_BASE) + " ";    // 빈칸도 색을 정해야 앞 칸(추적자 빨간 바탕)의 색이 번지지 않는다
         bool visible = dungeon.isVisible(p);
         if (visible) {
             Monster* m = monsterAt(p);
@@ -1766,7 +1768,7 @@ private:
         else if (player.getHp() * 3 <= player.getMaxHp() * 2)
             color = COLOR_YELLOW;
         return "[" + string(color) + string(filled, '#') + COLOR_GRAY + string(width - filled, '-') +
-               COLOR_RESET + "]";
+               COLOR_BASE + "]";
     }
 
     // 지도 오른쪽 상태창의 각 줄 (지도 줄 수만큼).
@@ -1788,7 +1790,7 @@ private:
             string text = " " + to_string(i + 1) + ". ";
             if (i < (int)player.abilities.size()) {
                 const Ability& a = player.abilities[i];
-                text += string(COLOR_MAGENTA) + abilityName(a.type) + " Lv" + to_string(a.level) + COLOR_RESET;
+                text += string(COLOR_MAGENTA) + abilityName(a.type) + " Lv" + to_string(a.level) + COLOR_BASE;
                 if (a.type == AbilityType::Throw)
                     text += player.throwCooldown > 0 ? " (" + to_string(player.throwCooldown) + "턴)" : " (준비)";
             } else {
@@ -1797,7 +1799,7 @@ private:
             lines[9 + i] = text;
         }
         if (stalkerPresent())
-            lines[13] = string(COLOR_ALERT) + "추적자 출현! 도망쳐!" + COLOR_RESET;
+            lines[13] = string(COLOR_ALERT) + "추적자 출현! 도망쳐!" + COLOR_BASE;
         else if (floorLimit() > 0)
             lines[13] = "추적자까지 " + to_string(max(0, floorLimit() - floorTurn)) + "턴";
         lines[14] = "턴 " + to_string(turn);
@@ -1818,7 +1820,7 @@ private:
         for (int y = 0; y < MAP_H; y++) {
             for (int x = 0; x < MAP_W; x++)
                 frame += tileText(Pos{x, y});
-            frame += COLOR_RESET;
+            frame += COLOR_BASE;
             frame += "  " + panel[y] + "\x1b[K\n";      // \x1b[K: 줄 끝까지 지워 이전 글자 제거
         }
         for (int i = 0; i < LOG_LINES; i++) {
@@ -1970,7 +1972,7 @@ unsigned askSeed()
 {
     string digits;
     while (true) {
-        cout << "\x1b[2J\x1b[H== 새 게임 ==\n\n 시드를 입력하세요. (같은 시드 = 같은 첫 층, 엔터만 누르면 무작위)\n\n > "
+        cout << COLOR_BASE << "\x1b[2J\x1b[H== 새 게임 ==\n\n 시드를 입력하세요. (같은 시드 = 같은 첫 층, 엔터만 누르면 무작위)\n\n > "
              << digits << flush;
         int key = readKey();
         if (key == '\n' || key == '\r')
@@ -1980,7 +1982,7 @@ unsigned askSeed()
         else if (key >= '0' && key <= '9' && digits.size() < 9)
             digits += (char)key;
     }
-    cout << "\x1b[2J" << flush;
+    cout << COLOR_BASE << "\x1b[2J" << flush;
     return digits.empty() ? (unsigned)time(nullptr) : (unsigned)strtoul(digits.c_str(), nullptr, 10);
 }
 
@@ -2042,7 +2044,8 @@ int main(int argc, char* argv[])
         playGame((unsigned)strtoul(argv[1], nullptr, 10));
     else
         mainMenu();
-    cout << "\x1b[2J\x1b[H게임을 종료합니다.\n";   // 콘솔 설정을 되돌리기 전에 찍어야 한글·ANSI 코드가 안 깨진다
+    // 터미널 원래 색으로 지워 검은 바탕을 남기지 않는다. 콘솔 설정을 되돌리기 전에 찍어야 한글·ANSI 코드가 안 깨진다
+    cout << COLOR_TERMINAL << "\x1b[2J\x1b[H게임을 종료합니다.\n";
     restoreConsole();
     return 0;
 }
